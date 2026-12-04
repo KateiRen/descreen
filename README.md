@@ -32,6 +32,63 @@ pip install -r requirements.txt
 
 ## Usage
 
+### Desktop UI
+
+```bash
+python descreen_gui.py
+python descreen_gui.py scan.jpg
+```
+
+The native Tkinter UI uses `tkinterdnd2` for file drag-and-drop (included in
+the requirements). Tkinter is included in standard Windows Python installers;
+on Linux, install your distribution's `python3-tk` package if needed.
+
+On Windows ARM, some native ARM64 Python/Tcl installations cannot load the
+bundled drag-and-drop library. Use x64 Python instead; the UI is tested with
+x64 Python 3.14. If installed through the Python launcher:
+
+```powershell
+py -3.14 -m pip install -r requirements.txt
+py -3.14 descreen_gui.py
+```
+
+On Windows, double-click `start_gui.bat` to launch with windowless Python 3.14.
+The launcher exits immediately, leaving no terminal window open. You can also
+drop an image onto the launcher. Python 3.14 and the requirements must already
+be installed as above.
+
+- Open an image or drop a single image onto the window.
+- **Rotate 90 CW**, **Rotate 90 CCW**, and **Rotate 180** rearrange pixels
+  without interpolation.
+- **Crop to A4** keeps the largest exact 70:99 pixel rectangle (99:70 for
+  landscape), aligned to the selected corner. Dimensions are integer multiples
+  of that ratio, so up to 98 extra pixels can be removed to make it exact.
+  Cropping does not resize to a physical print size or change DPI.
+- **Reset image** restores the originally loaded image, undoing rotation/crops.
+- Drag a rectangle in the page overview to filter that region automatically.
+  Before/after previews use original-resolution pixels with matching zoom:
+  Fit shows the entire selection; 100%, 200%, and 400% show its center.
+- Adjust DPI, screen LPI, blur sigma, sharpening amount/radius, edge threshold,
+  and optional black/white levels, then click **Update detail preview**.
+  Blank LPI detects the screen from the entire working image; blank sigma and
+  radius use the library defaults. Explicit sigma overrides screen LPI.
+  Enter both levels or leave both blank.
+- **Save filtered...** filters the entire rotated/cropped image at full
+  resolution using the current settings, not just the selected region.
+  PNG and TIFF preserve pixels losslessly; JPEG re-encodes them lossily.
+  The original input filename cannot be overwritten.
+
+Filtering/export run in a background worker; editing is temporarily disabled
+until the operation completes. The preview includes surrounding pixels to avoid
+introducing artificial filter edges at the selection boundary. Image loading
+and page redraws run on the UI thread; very large images can take a moment.
+
+Run the image-workflow and Tkinter integration tests with
+`python -m unittest -v test_descreen_gui` using the same interpreter as the UI.
+The desktop tests require an available graphical display.
+
+### Command line
+
 ```bash
 python descreen.py scan.jpg                          # -> scan_descreened.png next to the input
 python descreen.py scans/*.jpg -o cleaned --format jpg
