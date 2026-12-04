@@ -1,0 +1,94 @@
+# descreen
+
+Remove print halftone patterns (CMYK dot screens, moiré) from scanned pages while keeping text sharp.
+
+![Before (left) and after (right)](docs/before_after.jpg)
+
+*Left: 600 dpi scan of a 170 lpi four-colour print. Right: after `descreen.py`.*
+
+## How it works
+
+| Step | What it does | Why |
+|---|---|---|
+| 1. Detect the screen | FFT on tiles of the page finds the dominant halftone frequency (lines per inch). | The blur is sized to the actual dot spacing, so it works for any print and scan resolution. |
+| 2. Gaussian blur, sigma = 0.42 × dot period | Removes about 99.6 % of the dot pattern. | A Gaussian has no ringing; a hard frequency cut-off leaves outlines and faint patterns around text. |
+| 3. Edge-only sharpening | Unsharp mask applied only where the blurred image has strong edges. | Text gets its crisp edges back; flat areas and textures stay smooth. |
+| 4. Clamped sharpening | Sharpened pixels are limited to the local min/max of the blurred image. | Prevents the white halo that normal sharpening puts around black text. |
+| 5. Levels (optional) | Maps a black point to 0 and a white point to 255. | Pure white paper and pure black ink for text-only pages. |
+
+The blur is the same in every direction, so the **screen angles do not matter** (15°/45°/75°/105° CMYK screens are all removed equally).
+
+Example measurement (the sample scan): 170 lpi screen = 3.53 px dot period at 600 dpi; text strokes 15–18 px wide. That gap between dot size and stroke width is what lets the filter remove the dots and keep the letters.
+
+## Installation
+
+Python 3.9 or later.
+
+```bash
+git clone https://github.com/<your-account>/descreen.git
+cd descreen
+pip install -r requirements.txt
+```
+
+## Usage
+
+```bash
+python descreen.py scan.jpg                          # -> scan_descreened.png next to the input
+python descreen.py scans/*.jpg -o cleaned --format jpg
+python descreen.py page.jpg --levels 60 200          # text page: paper -> white, ink -> black
+python descreen.py page.jpg --rotate 180             # page was scanned upside down
+python descreen.py page.jpg --sharpen 2              # softer edges; 0 = blur only
+python descreen.py page.jpg --lpi 150 --dpi 600      # skip auto-detection
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `-o`, `--outdir` | next to input | Output folder (created if missing) |
+| `--dpi` | from file, else 600 | Scan resolution |
+| `--lpi` | auto-detect | Halftone screen ruling |
+| `--sigma` | 0.42 × dpi / lpi | Override the blur radius in pixels |
+| `--sharpen` | 3.0 | Edge sharpening amount (0 = off) |
+| `--levels BLACK WHITE` | off | Black and white point, e.g. `60 200` |
+| `--rotate` | 0 | Lossless 90/180/270° clockwise turn before processing |
+| `--format` | png | `png`, `jpg` or `tif` |
+
+As a library:
+
+```python
+from PIL import Image
+from descreen import descreen
+
+out = descreen(Image.open("scan.jpg"), dpi=600)   # lpi auto-detected
+out.save("clean.png")
+```
+
+## Recommended workflow
+
+| Step | When |
+|---|---|
+| 90° / 180° / 270° turn | Before or after descreening (lossless pixel rearrangement) — use `--rotate` |
+| Small tilt correction (deskew, e.g. 1–3°) | **After** descreening — arbitrary-angle rotation interpolates pixels and creates new moiré at a 3–4 px dot period |
+| Crop | Any time |
+| Levels | Last |
+
+Tips:
+
+- Scan at **600 dpi** or more. At 300 dpi a 150–175 lpi screen is barely resolved and blends into moiré that cannot be cleanly separated.
+- Turn off the scanner's own descreen/moiré filter so this script sees the raw dots.
+- If you pre-process images, save them as PNG/TIFF, not JPEG, to avoid extra compression noise.
+- Patterns that are **printed** (e.g. paper texture or dashed lines in the artwork) are real image content and are kept.
+
+## Tuning
+
+| Symptom | Try |
+|---|---|
+| Dots still visible | Lower `--lpi` or raise `--sigma` (e.g. 1.8) |
+| Text too soft | Raise `--sharpen` (4–5) |
+| Textured areas look blotchy | Increase `edge_thr` in `descreen()` (default 10) |
+| Paper grey / ink dark grey | `--levels 60 200` (check values with an image editor's eyedropper) |
+
+Performance: a 5100 × 7004 px (A4 at 600 dpi) colour page takes about 40 s and ~2 GB RAM.
+
+## License
+
+MIT — see [LICENSE](LICENSE).

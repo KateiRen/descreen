@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+# keep scans and results out of the repo
+*_descreened.*
+scans/
+cleaned/
