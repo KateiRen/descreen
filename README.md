@@ -22,25 +22,30 @@ Example measurement (the sample scan): 170 lpi screen = 3.53 px dot period at 60
 
 ## Installation
 
-Python 3.9 or later.
+Python 3.9 or later and [uv](https://docs.astral.sh/uv/getting-started/installation/).
+For the desktop UI, use a Python installation that includes Tkinter.
 
 ```bash
 git clone https://github.com/<your-account>/descreen.git
 cd descreen
-pip install -r requirements.txt
+uv sync --locked
 ```
+
+Dependencies are declared in `pyproject.toml` and pinned in `uv.lock`.
+uv creates a project-local `.venv`; no manual activation is needed when using
+`uv run`. After changing dependencies, run `uv lock` and commit both files.
 
 ## Usage
 
 ### Desktop UI
 
 ```bash
-python descreen_gui.py
-python descreen_gui.py scan.jpg
+uv run descreen_gui.py
+uv run descreen_gui.py scan.jpg
 ```
 
 The native Tkinter UI uses `tkinterdnd2` for file drag-and-drop (included in
-the requirements). Tkinter is included in standard Windows Python installers;
+the project dependencies). Tkinter is included in standard Windows Python installers;
 on Linux, install your distribution's `python3-tk` package if needed.
 
 On Windows ARM, some native ARM64 Python/Tcl installations cannot load the
@@ -48,14 +53,15 @@ bundled drag-and-drop library. Use x64 Python instead; the UI is tested with
 x64 Python 3.14. If installed through the Python launcher:
 
 ```powershell
-py -3.14 -m pip install -r requirements.txt
-py -3.14 descreen_gui.py
+uv sync --locked --python (py -3.14 -c "import sys; print(sys.executable)")
+uv run descreen_gui.py
 ```
 
-On Windows, double-click `start_gui.bat` to launch with windowless Python 3.14.
-The launcher exits immediately, leaving no terminal window open. You can also
-drop an image onto the launcher. Python 3.14 and the requirements must already
-be installed as above.
+On Windows, double-click `start_gui.bat` to sync the locked dependencies and
+launch with the project environment's windowless Python. The terminal closes
+after syncing and launching; setup failures remain visible. You can also drop
+an image onto the launcher. uv must be on PATH, and a Tkinter-enabled Python
+must be available (select it with `uv sync --locked --python ...` as above).
 
 - Open an image or drop a single image onto the window.
 - **Rotate 90 CW**, **Rotate 90 CCW**, and **Rotate 180** rearrange pixels
@@ -64,7 +70,13 @@ be installed as above.
   landscape), aligned to the selected corner. Dimensions are integer multiples
   of that ratio, so up to 98 extra pixels can be removed to make it exact.
   Cropping does not resize to a physical print size or change DPI.
-- **Reset image** restores the originally loaded image, undoing rotation/crops.
+- **Auto levels** (automatic Tonwert-Korrektur) stretches the current whole
+  rotated/cropped image's darkest RGB value to black (0) and brightest to white
+  (255), linearly mapping values in between. The same range is used for all
+  colour channels; uniform images are left unchanged. This edits the working
+  image before filtering, independently of the optional black/white filter settings.
+- **Reset image** restores the originally loaded image, undoing rotation, crops,
+  and auto levels.
 - Drag a rectangle in the page overview to filter that region automatically.
   Before/after previews use original-resolution pixels with matching zoom:
   Fit shows the entire selection; 100%, 200%, and 400% show its center.
@@ -77,6 +89,11 @@ be installed as above.
   resolution using the current settings, not just the selected region.
   PNG and TIFF preserve pixels losslessly; JPEG re-encodes them lossily.
   The original input filename cannot be overwritten.
+- **Save filtered and auto levels** filters first using the current settings,
+  then stretches the full filtered image's shared RGB range to 0-255 before
+  saving. Uniform results remain unchanged. The suggested filename is
+  `<name>_descreened_autoLevels.png`. This does not change the working image or
+  detail preview; JPEG compression can alter the final pixel values.
 
 Filtering/export run in a background worker; editing is temporarily disabled
 until the operation completes. The preview includes surrounding pixels to avoid
@@ -84,18 +101,18 @@ introducing artificial filter edges at the selection boundary. Image loading
 and page redraws run on the UI thread; very large images can take a moment.
 
 Run the image-workflow and Tkinter integration tests with
-`python -m unittest -v test_descreen_gui` using the same interpreter as the UI.
+`uv run --locked python -m unittest -v test_descreen_gui` using the same environment as the UI.
 The desktop tests require an available graphical display.
 
 ### Command line
 
 ```bash
-python descreen.py scan.jpg                          # -> scan_descreened.png next to the input
-python descreen.py scans/*.jpg -o cleaned --format jpg
-python descreen.py page.jpg --levels 60 200          # text page: paper -> white, ink -> black
-python descreen.py page.jpg --rotate 180             # page was scanned upside down
-python descreen.py page.jpg --sharpen 2              # softer edges; 0 = blur only
-python descreen.py page.jpg --lpi 150 --dpi 600      # skip auto-detection
+uv run descreen.py scan.jpg                          # -> scan_descreened.png next to the input
+uv run descreen.py scans/*.jpg -o cleaned --format jpg
+uv run descreen.py page.jpg --levels 60 200          # text page: paper -> white, ink -> black
+uv run descreen.py page.jpg --rotate 180             # page was scanned upside down
+uv run descreen.py page.jpg --sharpen 2              # softer edges; 0 = blur only
+uv run descreen.py page.jpg --lpi 150 --dpi 600      # skip auto-detection
 ```
 
 | Option | Default | Meaning |

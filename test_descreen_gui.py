@@ -82,12 +82,41 @@ class ImageWorkflowTests(unittest.TestCase):
                     if extension != ".jpg":
                         np.testing.assert_array_equal(np.asarray(result), expected)
 
+    def test_export_auto_levels_stretches_filtered_not_source_pixels(self):
+        image = Image.new("RGB", (4, 4), (0, 100, 255))
+        filtered = Image.new("RGB", image.size, (50, 100, 200))
+        settings = FilterSettings(dpi=300, sigma=1.5)
+        with tempfile.TemporaryDirectory() as directory:
+            for extension in (".png", ".tif"):
+                with self.subTest(extension=extension):
+                    path = pathlib.Path(directory) / f"result_autoLevels{extension}"
+                    with patch("descreen_gui.descreen", return_value=filtered) as filter_mock:
+                        export_image(image, settings, path, auto_levels=True)
+                    filter_mock.assert_called_once()
+                    self.assertIs(filter_mock.call_args.args[0], image)
+                    with Image.open(path) as result:
+                        self.assertEqual(result.size, image.size)
+                        self.assertAlmostEqual(result.info["dpi"][0], 300, delta=0.1)
+                        np.testing.assert_array_equal(
+                            np.asarray(result),
+                            np.full((4, 4, 3), (0, 85, 255), dtype=np.uint8))
+
+    def test_export_auto_levels_preserves_uniform_filtered_image(self):
+        image = Image.new("RGB", (4, 4), (100, 100, 100))
+        with tempfile.TemporaryDirectory() as directory:
+            path = pathlib.Path(directory) / "uniform_autoLevels.png"
+            note = export_image(image, FilterSettings(sigma=1.5), path, auto_levels=True)
+            with Image.open(path) as result:
+                np.testing.assert_array_equal(np.asarray(result), np.asarray(image))
+            self.assertIn("uniform", note)
+
     def test_incompatible_drag_drop_reports_actionable_error(self):
         with patch("descreen_gui.TkinterDnD.Tk", side_effect=RuntimeError("Cannot load tkdnd")), \
                 patch("descreen_gui.messagebox.showerror") as error, \
                 self.assertRaises(SystemExit) as exit_context:
             main()
         self.assertEqual(exit_context.exception.code, 1)
+        self.assertIn("uv sync --locked", error.call_args.args[1])
         self.assertIn("x64 Python", error.call_args.args[1])
 
 
@@ -173,6 +202,39 @@ class DesktopTests(unittest.TestCase):
         buttons["Rotate 90 CW"].invoke()
         np.testing.assert_array_equal(np.asarray(self.app.image), original)
 
+    def test_auto_levels_button_stretches_shared_rgb_range_and_can_reset(self):
+        pixels = np.array([[(50, 100, 150), (100, 150, 200)],
+                           [(75, 125, 175), (50, 125, 200)]], dtype=np.uint8)
+        self.app.source = Image.fromarray(pixels)
+        self.app.reset()
+        self.app.preview = self.app.image
+        button = next(control for control in self.app.controls
+                      if control.winfo_class() == "TButton"
+                      and control.cget("text") == "Auto levels")
+        button.invoke()
+        expected = np.array([[(0, 85, 170), (85, 170, 255)],
+                             [(42, 128, 212), (0, 128, 255)]], dtype=np.uint8)
+        np.testing.assert_array_equal(np.asarray(self.app.image), expected)
+        self.assertIsNone(self.app.preview)
+        self.assertIn("50 -> 0, 200 -> 255", self.app.status.get())
+        button.invoke()
+        np.testing.assert_array_equal(np.asarray(self.app.image), expected)
+        self.app.reset()
+        np.testing.assert_array_equal(np.asarray(self.app.image), pixels)
+
+    def test_auto_levels_uses_cropped_image_and_handles_uniform_images(self):
+        self.app.image = Image.new("RGB", (72, 99), (0, 255, 0))
+        self.app.image.paste(Image.new("RGB", (70, 99), (50, 100, 200)), (0, 0))
+        self.app.crop_a4()
+        self.app.auto_levels()
+        self.assertEqual(self.app.image.getpixel((0, 0)), (0, 85, 255))
+        for value in (0, 100, 255):
+            with self.subTest(value=value):
+                self.app.image = Image.new("RGB", (2, 2), (value,) * 3)
+                self.app.auto_levels()
+                self.assertEqual(self.app.image.getpixel((0, 0)), (value,) * 3)
+                self.assertIn("uniform", self.app.status.get())
+
     def test_selection_preview_invalidation_and_full_export(self):
         self.app.overview_bounds = (10, 20, 256, 320)
         self.app._start_selection(SimpleNamespace(x=110, y=140))
@@ -199,6 +261,31 @@ class DesktopTests(unittest.TestCase):
         with Image.open(output) as result:
             self.assertEqual(result.size, (256, 320))
         self.assertIn("Saved", self.app.status.get())
+
+    def test_save_filtered_and_auto_levels_button(self):
+        original = np.asarray(self.app.image).copy()
+        self.app.values["sigma"].set("1.5")
+        self.app.preview = self.app.image
+        preview = self.app.preview
+        output = pathlib.Path(self.directory.name) / "scan with spaces_descreened_autoLevels.png"
+        button = next(control for control in self.app.controls
+                      if control.winfo_class() == "TButton"
+                      and control.cget("text") == "Save filtered and auto levels")
+        with patch("descreen_gui.filedialog.asksaveasfilename",
+                   return_value=str(output)) as dialog, \
+                patch("descreen_gui.messagebox.showerror") as error:
+            button.invoke()
+            self.assertEqual(dialog.call_args.kwargs["initialfile"],
+                             "scan with spaces_descreened_autoLevels.png")
+            self.wait_for_worker()
+            error.assert_not_called()
+        with Image.open(output) as result:
+            pixels = np.asarray(result)
+            self.assertEqual(int(pixels.min()), 0)
+            self.assertEqual(int(pixels.max()), 255)
+        np.testing.assert_array_equal(np.asarray(self.app.image), original)
+        self.assertIs(self.app.preview, preview)
+        self.assertIn("Auto levels applied", self.app.status.get())
 
     def test_validation_worker_errors_and_original_file_protection(self):
         self.app.values["black"].set("30")

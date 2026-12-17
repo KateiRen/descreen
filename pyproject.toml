@@ -1,0 +1,15 @@
+[project]
+name = "descreen"
+version = "0.1.0"
+description = "Remove print halftone patterns from scanned pages while keeping text sharp."
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = [
+    "numpy>=1.22",
+    "scipy>=1.8",
+    "pillow>=9.1",
+    "tkinterdnd2>=0.4",
+]
+
+[tool.uv]
+package = false

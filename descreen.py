@@ -9,10 +9,10 @@ Pipeline (per colour channel):
   4. Optional levels (black/white point) for clean "paper white / ink black" text pages.
 
 Usage:
-  python descreen.py scan.jpg                       # writes scan_descreened.png
-  python descreen.py *.jpg -o outdir --levels 60 200
-  python descreen.py scan.jpg --lpi 170 --sharpen 3 --dpi 600
-  python descreen.py scan.jpg --rotate 180          # lossless 90/180/270 turn first
+  uv run descreen.py scan.jpg                       # writes scan_descreened.png
+  uv run descreen.py *.jpg -o outdir --levels 60 200
+  uv run descreen.py scan.jpg --lpi 170 --sharpen 3 --dpi 600
+  uv run descreen.py scan.jpg --rotate 180          # lossless 90/180/270 turn first
 Requires: numpy, scipy, pillow
 """
 import argparse, pathlib, sys

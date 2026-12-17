@@ -1,4 +1,4 @@
-"""Native image editor. Run with: python descreen_gui.py [image]"""
+"""Native image editor. Run with: uv run descreen_gui.py [image]"""
 
 import math
 import pathlib
@@ -93,9 +93,24 @@ def filter_region(image: Image.Image, box: Box, settings: FilterSettings):
                         x1 - expanded[0], y1 - expanded[1])), note
 
 
-def export_image(image: Image.Image, settings: FilterSettings, path: pathlib.Path):
+def auto_level_image(image: Image.Image) -> Tuple[Image.Image, str]:
+    extrema = image.getextrema()
+    black = min(low for low, _ in extrema)
+    white = max(high for _, high in extrema)
+    if black == white:
+        return image, "Auto levels: the image is uniform; no tonal range to stretch."
+    table = [round(max(0, min(255, (value - black) * 255 / (white - black))))
+             for value in range(256)]
+    return image.point(table * 3), f"Auto levels applied: {black} -> 0, {white} -> 255."
+
+
+def export_image(image: Image.Image, settings: FilterSettings, path: pathlib.Path,
+                 auto_levels: bool = False):
     options, note = settings.resolve(image)
     result = descreen(image, **options)
+    if auto_levels:
+        result, levels_note = auto_level_image(result)
+        note = f"{note} {levels_note}"
     if path.suffix.lower() in (".jpg", ".jpeg"):
         result.save(path, dpi=(settings.dpi, settings.dpi), quality=95, subsampling=0)
     else:
@@ -161,6 +176,9 @@ class DescreenApp:
         self._combo(cropbar, self.orientation, ("Portrait", "Landscape"), 10)
         self._combo(cropbar, self.anchor, ANCHORS, 12)
         self._button(cropbar, "Crop to A4", self.crop_a4)
+        self._button(cropbar, "Auto levels", self.auto_levels)
+        self._button(cropbar, "Save filtered and auto levels",
+                     lambda: self.save(auto_levels=True))
 
         body = ttk.Panedwindow(self.root, orient="horizontal")
         body.pack(fill="both", expand=True, padx=8)
@@ -316,6 +334,15 @@ class DescreenApp:
         self.image = self.image.crop(box)
         self._image_changed()
 
+    def auto_levels(self):
+        if self.image is None or self.future is not None:
+            return
+        result, note = auto_level_image(self.image)
+        if result is not self.image:
+            self.image = result
+            self._image_changed()
+        self.status.set(note)
+
     def draw_overview(self):
         canvas = self.overview
         canvas.delete("all")
@@ -449,7 +476,7 @@ class DescreenApp:
         self.draw_details()
         self.status.set(f"Preview ready. {note}")
 
-    def save(self):
+    def save(self, auto_levels: bool = False):
         if self.image is None or self.future is not None:
             return
         assert self.path is not None
@@ -458,9 +485,10 @@ class DescreenApp:
         except ValueError as error:
             messagebox.showerror("Invalid settings", str(error), parent=self.root)
             return
+        suffix = "_autoLevels" if auto_levels else ""
         path = filedialog.asksaveasfilename(
             parent=self.root, initialdir=str(self.path.parent),
-            initialfile=f"{self.path.stem}_descreened.png", defaultextension=".png",
+            initialfile=f"{self.path.stem}_descreened{suffix}.png", defaultextension=".png",
             filetypes=[("PNG (lossless)", "*.png"), ("TIFF (lossless)", "*.tif"),
                        ("JPEG (lossy)", "*.jpg")])
         if not path:
@@ -472,7 +500,7 @@ class DescreenApp:
         if destination.suffix.lower() not in (".png", ".tif", ".tiff", ".jpg", ".jpeg"):
             messagebox.showerror("Save image", "Use a PNG, TIFF, or JPEG extension.", parent=self.root)
             return
-        self._submit(export_image, (self.image, settings, destination),
+        self._submit(export_image, (self.image, settings, destination, auto_levels),
                      lambda note: self.status.set(f"Saved {destination}. {note}"),
                      "Filtering and saving full-resolution image (may take a minute)...")
 
@@ -491,7 +519,7 @@ def main():
     except RuntimeError as error:
         messagebox.showerror(
             "Drag-and-drop could not start",
-            f"{error}\n\nInstall requirements.txt with this interpreter. "
+            f"{error}\n\nRun uv sync --locked with a Tkinter-enabled interpreter. "
             "If the native tkdnd library is incompatible (notably on Windows ARM64), "
             "use an x64 Python installation instead.\n\n"
             f"Current interpreter: {sys.executable}")

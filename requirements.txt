@@ -1,4 +1,0 @@
-numpy>=1.22
-scipy>=1.8
-pillow>=9.1
-tkinterdnd2>=0.4
